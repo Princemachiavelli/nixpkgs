@@ -2,9 +2,12 @@
   lib,
   stdenv,
   fetchFromGitHub,
+  fetchpatch,
   openssl,
   sqlite,
   autoreconfHook,
+  cppunit,
+  pkg-config,
 }:
 
 stdenv.mkDerivation (finalAttrs: {
@@ -18,6 +21,39 @@ stdenv.mkDerivation (finalAttrs: {
     rev = "${finalAttrs.version}";
     hash = "sha256-gwqdgGCVPQwPkE6gFlZxZdk6Ln/qZn3CmMfbcLm9p04=";
   };
+
+  patches = [
+    # Check key type in C_SignInit/C_VerifyInit to prevent crash
+    # https://github.com/softhsm/SoftHSMv2/pull/854
+    ./sign-verify-init-key-type.patch
+    # Support multipart operation on hashed ECDSA
+    # https://github.com/softhsm/SoftHSMv2/pull/857
+    (fetchpatch {
+      url = "https://github.com/softhsm/SoftHSMv2/commit/f59e8f47fbdc0cb14e63db30eae4fa0c2eac61ee.patch";
+      excludes = [
+        # Botan backend is not built
+        "src/lib/crypto/BotanECDSA.*"
+        # does not apply to 2.7.0, see multipart-hashed-ecdsa-openssl.patch
+        "src/lib/crypto/OSSLECDSA.cpp"
+      ];
+      hash = "sha256-93Jq/Yyen4l3ReT3N6lfyBEqfSRtEAYgKR4dsQeg6d0=";
+    })
+    ./multipart-hashed-ecdsa-openssl.patch
+    # Never destroy module-wide singletons via static teardown
+    # https://github.com/softhsm/SoftHSMv2/pull/897
+    (fetchpatch {
+      url = "https://github.com/softhsm/SoftHSMv2/commit/9ad87341c94ffdf1364ecf27b715475e0d80b0dd.patch";
+      hash = "sha256-K+oODk+QNR3egd3W2MsED/GfTi1JlaQInGKhQ2yqOSg=";
+    })
+    # C_UnwrapKey: set CKA_VALUE_LEN on the unwrapped secret key
+    # https://github.com/softhsm/SoftHSMv2/pull/925
+    (fetchpatch {
+      url = "https://github.com/softhsm/SoftHSMv2/commit/e9f29f95de748e4d1624af5154ad1308563728da.patch";
+      # test additions that depend on tests not in 2.7.0
+      excludes = [ "src/lib/test/SymmetricAlgorithmTests.*" ];
+      hash = "sha256-rpmi98XUbkyWuqjPuFFjgNR+9sXhqUpOGjDJ8OfHM9U=";
+    })
+  ];
 
   nativeBuildInputs = [
     autoreconfHook
@@ -38,6 +74,13 @@ stdenv.mkDerivation (finalAttrs: {
     openssl
     sqlite
   ];
+
+  nativeCheckInputs = [ pkg-config ];
+
+  checkInputs = [ cppunit ];
+
+  # p11test links against libsofthsm2.so, which libtool builds as a bundle on darwin
+  doCheck = !stdenv.hostPlatform.isDarwin;
 
   strictDeps = true;
 

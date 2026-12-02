@@ -1,0 +1,428 @@
+Check the key type in C_SignInit and C_VerifyInit, from upstream commit
+5a3466fb516b15baa01563533b57b44f2880acbc (#854), adapted to 2.7.0, which
+has no ML-DSA: the ML-DSA hunks are left out.
+
+--- a/src/lib/SoftHSM.cpp
++++ b/src/lib/SoftHSM.cpp
+@@ -4133,6 +4133,9 @@
+ 	if (!isMechanismPermitted(key, pMechanism->mechanism))
+ 		return CKR_MECHANISM_INVALID;
+ 
++	// Get key info
++	CK_KEY_TYPE keyType = key->getUnsignedLongValue(CKA_KEY_TYPE, CKK_VENDOR_DEFINED);
++
+ 	// Get the asymmetric algorithm matching the mechanism
+ 	AsymMech::Type mechanism = AsymMech::Unknown;
+ 	void* param = NULL;
+@@ -4144,6 +4147,9 @@
+ #ifdef WITH_ECC
+ 	bool isECDSA = false;
+ #endif
++#ifdef WITH_GOST
++	bool isGOST = false;
++#endif
+ #ifdef WITH_EDDSA
+ 	bool isEDDSA = false;
+ #endif
+@@ -4400,10 +4406,12 @@
+ 		case CKM_GOSTR3410:
+ 			mechanism = AsymMech::GOST;
+ 			bAllowMultiPartOp = false;
++			isGOST = true;
+ 			break;
+ 		case CKM_GOSTR3410_WITH_GOSTR3411:
+ 			mechanism = AsymMech::GOST_GOST;
+ 			bAllowMultiPartOp = true;
++			isGOST = true;
+ 			break;
+ #endif
+ #ifdef WITH_EDDSA
+@@ -4421,6 +4429,9 @@
+ 	PrivateKey* privateKey = NULL;
+ 	if (isRSA)
+ 	{
++		if (keyType != CKK_RSA)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::RSA);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -4440,6 +4451,9 @@
+ 	}
+ 	else if (isDSA)
+ 	{
++		if (keyType != CKK_DSA)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::DSA);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -4460,6 +4474,9 @@
+ #ifdef WITH_ECC
+ 	else if (isECDSA)
+ 	{
++		if (keyType != CKK_EC)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::ECDSA);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -4481,6 +4498,9 @@
+ #ifdef WITH_EDDSA
+ 	else if (isEDDSA)
+ 	{
++		if (keyType != CKK_EC_EDWARDS)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::EDDSA);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -4499,9 +4519,12 @@
+ 		}
+ 	}
+ #endif
+-	else
+-	{
+ #ifdef WITH_GOST
++	else if (isGOST)
++	{
++		if (keyType != CKK_GOSTR3410)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::GOST);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -4518,10 +4541,12 @@
+ 			CryptoFactory::i()->recycleAsymmetricAlgorithm(asymCrypto);
+ 			return CKR_GENERAL_ERROR;
+ 		}
+-#else
+-		return CKR_MECHANISM_INVALID;
++	}
+ #endif
+-        }
++	else
++	{
++		return CKR_MECHANISM_INVALID;
++	}
+ 
+ 	// Initialize signing
+ 	if (bAllowMultiPartOp && !asymCrypto->signInit(privateKey,mechanism,param,paramLen))
+@@ -5136,6 +5161,9 @@
+ 	if (!isMechanismPermitted(key, pMechanism->mechanism))
+ 		return CKR_MECHANISM_INVALID;
+ 
++	// Get key info
++	CK_KEY_TYPE keyType = key->getUnsignedLongValue(CKA_KEY_TYPE, CKK_VENDOR_DEFINED);
++
+ 	// Get the asymmetric algorithm matching the mechanism
+ 	AsymMech::Type mechanism = AsymMech::Unknown;
+ 	void* param = NULL;
+@@ -5147,6 +5175,9 @@
+ #ifdef WITH_ECC
+ 	bool isECDSA = false;
+ #endif
++#ifdef WITH_GOST
++	bool isGOST = false;
++#endif
+ #ifdef WITH_EDDSA
+ 	bool isEDDSA = false;
+ #endif
+@@ -5401,10 +5432,12 @@
+ 		case CKM_GOSTR3410:
+ 			mechanism = AsymMech::GOST;
+ 			bAllowMultiPartOp = false;
++			isGOST = true;
+ 			break;
+ 		case CKM_GOSTR3410_WITH_GOSTR3411:
+ 			mechanism = AsymMech::GOST_GOST;
+ 			bAllowMultiPartOp = true;
++			isGOST = true;
+ 			break;
+ #endif
+ #ifdef WITH_EDDSA
+@@ -5422,6 +5455,9 @@
+ 	PublicKey* publicKey = NULL;
+ 	if (isRSA)
+ 	{
++		if (keyType != CKK_RSA)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::RSA);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -5441,6 +5477,9 @@
+ 	}
+ 	else if (isDSA)
+ 	{
++		if (keyType != CKK_DSA)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::DSA);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -5461,6 +5500,9 @@
+ #ifdef WITH_ECC
+ 	else if (isECDSA)
+ 	{
++		if (keyType != CKK_EC)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::ECDSA);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -5482,6 +5524,9 @@
+ #ifdef WITH_EDDSA
+ 	else if (isEDDSA)
+ 	{
++		if (keyType != CKK_EC_EDWARDS)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::EDDSA);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -5500,9 +5545,12 @@
+ 		}
+ 	}
+ #endif
+-	else
+-	{
+ #ifdef WITH_GOST
++	else if (isGOST)
++	{
++		if (keyType != CKK_GOSTR3410)
++			return CKR_KEY_TYPE_INCONSISTENT;
++
+ 		asymCrypto = CryptoFactory::i()->getAsymmetricAlgorithm(AsymAlgo::GOST);
+ 		if (asymCrypto == NULL) return CKR_MECHANISM_INVALID;
+ 
+@@ -5519,10 +5567,12 @@
+ 			CryptoFactory::i()->recycleAsymmetricAlgorithm(asymCrypto);
+ 			return CKR_GENERAL_ERROR;
+ 		}
+-#else
+-		return CKR_MECHANISM_INVALID;
++	}
+ #endif
+-        }
++	else
++	{
++		return CKR_MECHANISM_INVALID;
++	}
+ 
+ 	// Initialize verifying
+ 	if (bAllowMultiPartOp && !asymCrypto->verifyInit(publicKey,mechanism,param,paramLen))
+--- a/src/lib/test/SignVerifyTests.cpp
++++ b/src/lib/test/SignVerifyTests.cpp
+@@ -1151,3 +1151,191 @@
+ 	macSignVerify(CKM_AES_CMAC, hSessionRO, hKey);
+ }
+ 
++// C_SignInit with mismatched key type must return CKR_KEY_TYPE_INCONSISTENT,
++// not accept the key and crash during C_Sign.
++void SignVerifyTests::testSignInitWrongKeyType()
++{
++	CK_RV rv;
++	CK_SESSION_HANDLE hSession;
++
++	// Just make sure that we finalize any previous tests
++	CRYPTOKI_F_PTR( C_Finalize(NULL_PTR) );
++
++	rv = CRYPTOKI_F_PTR( C_Initialize(NULL_PTR) );
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++	rv = CRYPTOKI_F_PTR( C_OpenSession(m_initializedTokenSlotID, CKF_SERIAL_SESSION | CKF_RW_SESSION, NULL_PTR, NULL_PTR, &hSession) );
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++	rv = CRYPTOKI_F_PTR( C_Login(hSession, CKU_USER, m_userPin1, m_userPin1Length) );
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++	// EC private key with RSA/DSA mechanisms
++	CK_OBJECT_HANDLE hEcPub = CK_INVALID_HANDLE, hEcPriv = CK_INVALID_HANDLE;
++#ifdef WITH_ECC
++	rv = generateEC("P-256", hSession, IN_SESSION, IS_PUBLIC, IN_SESSION, IS_PUBLIC, hEcPub, hEcPriv);
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++	// RSA mechanisms with EC key
++	CK_MECHANISM_TYPE rsaMechs[] = {
++		CKM_RSA_PKCS, CKM_RSA_X_509,
++		CKM_SHA1_RSA_PKCS, CKM_SHA256_RSA_PKCS,
++		CKM_SHA384_RSA_PKCS, CKM_SHA512_RSA_PKCS
++	};
++	for (size_t i = 0; i < sizeof(rsaMechs)/sizeof(rsaMechs[0]); i++)
++	{
++		CK_MECHANISM mechanism = { rsaMechs[i], NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_SignInit(hSession, &mechanism, hEcPriv) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++
++	// DSA mechanisms with EC key
++	CK_MECHANISM_TYPE dsaMechs[] = { CKM_DSA, CKM_DSA_SHA1, CKM_DSA_SHA256 };
++	for (size_t i = 0; i < sizeof(dsaMechs)/sizeof(dsaMechs[0]); i++)
++	{
++		CK_MECHANISM mechanism = { dsaMechs[i], NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_SignInit(hSession, &mechanism, hEcPriv) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++	// RSA private key with ECDSA/EdDSA mechanisms
++	CK_OBJECT_HANDLE hRsaPub = CK_INVALID_HANDLE, hRsaPriv = CK_INVALID_HANDLE;
++	rv = generateRSA(hSession, IN_SESSION, IS_PUBLIC, IN_SESSION, IS_PUBLIC, hRsaPub, hRsaPriv);
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++#ifdef WITH_ECC
++	// ECDSA mechanisms with RSA key
++	CK_MECHANISM_TYPE ecdsaMechs[] = { CKM_ECDSA, CKM_ECDSA_SHA1, CKM_ECDSA_SHA256 };
++	for (size_t i = 0; i < sizeof(ecdsaMechs)/sizeof(ecdsaMechs[0]); i++)
++	{
++		CK_MECHANISM mechanism = { ecdsaMechs[i], NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_SignInit(hSession, &mechanism, hRsaPriv) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++#ifdef WITH_EDDSA
++	// EdDSA mechanism with RSA key
++	{
++		CK_MECHANISM mechanism = { CKM_EDDSA, NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_SignInit(hSession, &mechanism, hRsaPriv) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++#ifdef WITH_GOST
++	// GOST mechanism with RSA key
++	{
++		CK_MECHANISM mechanism = { CKM_GOSTR3410, NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_SignInit(hSession, &mechanism, hRsaPriv) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++#ifdef WITH_ML_DSA
++	// ML-DSA mechanism with RSA key
++	{
++		CK_MECHANISM mechanism = { CKM_ML_DSA, NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_SignInit(hSession, &mechanism, hRsaPriv) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++	C_Logout(hSession);
++	C_CloseSession(hSession);
++}
++
++// Same as above but for C_VerifyInit.
++void SignVerifyTests::testVerifyInitWrongKeyType()
++{
++	CK_RV rv;
++	CK_SESSION_HANDLE hSession;
++
++	// Just make sure that we finalize any previous tests
++	CRYPTOKI_F_PTR( C_Finalize(NULL_PTR) );
++
++	rv = CRYPTOKI_F_PTR( C_Initialize(NULL_PTR) );
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++	rv = CRYPTOKI_F_PTR( C_OpenSession(m_initializedTokenSlotID, CKF_SERIAL_SESSION | CKF_RW_SESSION, NULL_PTR, NULL_PTR, &hSession) );
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++	rv = CRYPTOKI_F_PTR( C_Login(hSession, CKU_USER, m_userPin1, m_userPin1Length) );
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++	// EC public key with RSA/DSA mechanisms
++	CK_OBJECT_HANDLE hEcPub = CK_INVALID_HANDLE, hEcPriv = CK_INVALID_HANDLE;
++#ifdef WITH_ECC
++	rv = generateEC("P-256", hSession, IN_SESSION, IS_PUBLIC, IN_SESSION, IS_PUBLIC, hEcPub, hEcPriv);
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++	// RSA mechanisms with EC key
++	CK_MECHANISM_TYPE rsaMechs[] = {
++		CKM_RSA_PKCS, CKM_RSA_X_509,
++		CKM_SHA1_RSA_PKCS, CKM_SHA256_RSA_PKCS,
++		CKM_SHA384_RSA_PKCS, CKM_SHA512_RSA_PKCS
++	};
++	for (size_t i = 0; i < sizeof(rsaMechs)/sizeof(rsaMechs[0]); i++)
++	{
++		CK_MECHANISM mechanism = { rsaMechs[i], NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_VerifyInit(hSession, &mechanism, hEcPub) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++
++	// DSA mechanisms with EC key
++	CK_MECHANISM_TYPE dsaMechs[] = { CKM_DSA, CKM_DSA_SHA1, CKM_DSA_SHA256 };
++	for (size_t i = 0; i < sizeof(dsaMechs)/sizeof(dsaMechs[0]); i++)
++	{
++		CK_MECHANISM mechanism = { dsaMechs[i], NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_VerifyInit(hSession, &mechanism, hEcPub) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++	// RSA public key with ECDSA/EdDSA mechanisms
++	CK_OBJECT_HANDLE hRsaPub = CK_INVALID_HANDLE, hRsaPriv = CK_INVALID_HANDLE;
++	rv = generateRSA(hSession, IN_SESSION, IS_PUBLIC, IN_SESSION, IS_PUBLIC, hRsaPub, hRsaPriv);
++	CPPUNIT_ASSERT(rv == CKR_OK);
++
++#ifdef WITH_ECC
++	// ECDSA mechanisms with RSA key
++	CK_MECHANISM_TYPE ecdsaMechs[] = { CKM_ECDSA, CKM_ECDSA_SHA1, CKM_ECDSA_SHA256 };
++	for (size_t i = 0; i < sizeof(ecdsaMechs)/sizeof(ecdsaMechs[0]); i++)
++	{
++		CK_MECHANISM mechanism = { ecdsaMechs[i], NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_VerifyInit(hSession, &mechanism, hRsaPub) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++#ifdef WITH_EDDSA
++	// EdDSA mechanism with RSA key
++	{
++		CK_MECHANISM mechanism = { CKM_EDDSA, NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_VerifyInit(hSession, &mechanism, hRsaPub) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++#ifdef WITH_GOST
++	// GOST mechanism with RSA key
++	{
++		CK_MECHANISM mechanism = { CKM_GOSTR3410, NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_VerifyInit(hSession, &mechanism, hRsaPub) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++#ifdef WITH_ML_DSA
++	// ML-DSA mechanism with RSA key
++	{
++		CK_MECHANISM mechanism = { CKM_ML_DSA, NULL_PTR, 0 };
++		rv = CRYPTOKI_F_PTR( C_VerifyInit(hSession, &mechanism, hRsaPub) );
++		CPPUNIT_ASSERT(rv == CKR_KEY_TYPE_INCONSISTENT);
++	}
++#endif
++
++	C_Logout(hSession);
++	C_CloseSession(hSession);
++}
+--- a/src/lib/test/SignVerifyTests.h
++++ b/src/lib/test/SignVerifyTests.h
+@@ -49,6 +49,8 @@
+ 	CPPUNIT_TEST_PARAMETERIZED(testEdSignVerify, {"Ed25519", "Ed448"});
+ #endif
+ 	CPPUNIT_TEST(testMacSignVerify);
++	CPPUNIT_TEST(testSignInitWrongKeyType);
++	CPPUNIT_TEST(testVerifyInitWrongKeyType);
+ 	CPPUNIT_TEST_SUITE_END();
+ 
+ public:
+@@ -60,6 +62,8 @@
+ 	void testEdSignVerify(const char* curve);
+ #endif
+ 	void testMacSignVerify();
++	void testSignInitWrongKeyType();
++	void testVerifyInitWrongKeyType();
+ 
+ protected:
+ 	CK_RV generateRSA(CK_SESSION_HANDLE hSession, CK_BBOOL bTokenPuk, CK_BBOOL bPrivatePuk, CK_BBOOL bTokenPrk, CK_BBOOL bPrivatePrk, CK_OBJECT_HANDLE &hPuk, CK_OBJECT_HANDLE &hPrk);
