@@ -13,18 +13,27 @@
   callPackage,
   writeShellScriptBin,
   makeRustPlatform,
-  # Instead of rustc 1.100, the nightly that `rev` pins in rust-toolchain.toml, with the rust-src
-  # and rustc-dev components (e.g. from rust-overlay).
+  # Instead of rustc 1.100, the nightly that `versionInfo.rev` pins in rust-toolchain.toml, with the
+  # rust-src and rustc-dev components (e.g. from rust-overlay).
   rustToolchain ? null,
-  # The last commit before Kani moved to a rustc 1.101 nightly. No release builds with rustc 1.100:
-  # 0.68.0 pins nightly-2026-08-21.
-  version ? "0.68.0-unstable-2026-10-12",
-  rev ? "a52785a9c3ca12cbf2512dc651440b627ce8792a",
-  hash ? "sha256-LYFs3jTJU+3/TLB7Cirqa55jFGXaH5a5B98UwY87LpY=",
-  cargoHash ? "sha256-m292+dae7gUYmP2QUzJl/RtfMSbLEJIWT2F4AwbkfZA=",
+  versionInfo ? {
+    # The last commit before Kani moved to a rustc 1.101 nightly. No release builds with rustc
+    # 1.100: 0.68.0 pins nightly-2026-08-21.
+    version = "0.68.0-unstable-2026-10-12";
+    rev = "a52785a9c3ca12cbf2512dc651440b627ce8792a";
+    srcHash = "sha256-LYFs3jTJU+3/TLB7Cirqa55jFGXaH5a5B98UwY87LpY=";
+    cargoHash = "sha256-m292+dae7gUYmP2QUzJl/RtfMSbLEJIWT2F4AwbkfZA=";
+  },
 }:
 
 let
+  inherit (versionInfo)
+    version
+    rev
+    srcHash
+    cargoHash
+    ;
+
   # goto-cc preprocesses Kani's C library by running the program `gcc` from PATH: CBMC defaults to
   # `gcc` for `goto-cc`, and Kani does not pass `--native-compiler`. The Darwin stdenv provides only
   # clang (`cc`, `clang`), so this shim runs stdenv's C compiler under the name `gcc`.
@@ -80,7 +89,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
   src = fetchFromGitHub {
     owner = "model-checking";
     repo = "kani";
-    inherit rev hash;
+    inherit rev;
+    hash = srcHash;
     # For the `charon` submodule: only the `llbc` feature (off) uses it, but it is a workspace
     # member, so cargo reads its manifest.
     fetchSubmodules = true;
