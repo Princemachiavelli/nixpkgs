@@ -539,6 +539,37 @@ runTests {
     expected = "a;b;c;";
   };
 
+  testIntersperse = {
+    expr = map (lib.strings.intersperse "/") [
+      [ ]
+      [ "a" ]
+      [
+        "a"
+        "b"
+        "c"
+      ]
+    ];
+    expected = [
+      [ ]
+      [ "a" ]
+      [
+        "a"
+        "/"
+        "b"
+        "/"
+        "c"
+      ]
+    ];
+  };
+
+  testMakeSearchPath = {
+    expr = lib.makeSearchPath "bin" [
+      "/a"
+      "/b"
+    ];
+    expected = "/a/bin:/b/bin";
+  };
+
   testConcatStringsSep = {
     expr = concatStringsSep "," [
       "a"
@@ -929,6 +960,17 @@ runTests {
   testPadVersionMore = {
     expr = versions.pad 3 "1.2.3.4";
     expected = "1.2.3";
+  };
+
+  testVersionComponents = {
+    expr = map (v: with versions; "${major v} ${minor v} ${patch v} ${majorMinor v}") [
+      "1.2.3"
+      "10.20.30-rc1"
+    ];
+    expected = [
+      "1 2 3 1.2"
+      "10 20 30 10.20"
+    ];
   };
 
   testFunctionArgsNestedFunctors =
@@ -2050,6 +2092,128 @@ runTests {
     ];
   };
 
+  # The examples from the toposort documentation
+  testToposort = {
+    expr = lib.toposort lib.hasPrefix [
+      "/home/user"
+      "other"
+      "/"
+      "/home"
+    ];
+    expected = {
+      result = [
+        "/"
+        "/home"
+        "/home/user"
+        "other"
+      ];
+    };
+  };
+
+  testToposortCycle = {
+    expr = lib.toposort lib.hasPrefix [
+      "/home/user"
+      "other"
+      "/"
+      "/home"
+      "/"
+    ];
+    expected = {
+      cycle = [
+        "/home/user"
+        "/"
+        "/"
+      ];
+      loops = [ "/" ];
+    };
+  };
+
+  # Two elements are the smallest input that is not already sorted.
+  testToposortTwo = {
+    expr = lib.toposort (a: b: a < b) [
+      2
+      1
+    ];
+    expected = {
+      result = [
+        1
+        2
+      ];
+    };
+  };
+
+  testListDfsCycle = {
+    expr = lib.listDfs true lib.hasPrefix [
+      "/home/user"
+      "other"
+      "/"
+      "/home"
+      "/"
+    ];
+    expected = {
+      cycle = "/";
+      loops = [ "/" ];
+      visited = [
+        "/"
+        "/home/user"
+      ];
+      rest = [
+        "/home"
+        "other"
+      ];
+    };
+  };
+
+  testCompareLists =
+    let
+      compareDigits =
+        a: b: lib.compareLists lib.compare (lib.stringToCharacters a) (lib.stringToCharacters b);
+    in
+    {
+      expr = toString [
+        (compareDigits "" "")
+        (compareDigits "" "1")
+        (compareDigits "1" "")
+        (compareDigits "12" "13")
+        (compareDigits "13" "12")
+        (compareDigits "12" "12")
+        (compareDigits "1" "10")
+      ];
+      expected = "0 -1 1 -1 1 0 -1";
+    };
+
+  testNaturalSortPrefixes = {
+    expr = lib.naturalSort [
+      "a10"
+      "a2"
+      "b"
+      "a"
+    ];
+    expected = [
+      "a"
+      "a2"
+      "a10"
+      "b"
+    ];
+  };
+
+  testSublist =
+    let
+      sublistOfAbc =
+        start: count: lib.concatStrings (lib.sublist start count (lib.stringToCharacters "abc"));
+    in
+    {
+      expr = lib.concatStringsSep "," [
+        (sublistOfAbc 0 3)
+        (sublistOfAbc 1 10)
+        (sublistOfAbc 2 1)
+        (sublistOfAbc 1 0)
+        (sublistOfAbc 3 1)
+        (sublistOfAbc 5 1)
+      ];
+      expected = "abc,bc,c,,,";
+    };
+
   testReplaceString = {
     expr = replaceString "world" "Nix" "Hello, world!";
     expected = "Hello, Nix!";
@@ -2099,6 +2263,26 @@ runTests {
     expr = hasAttrByPath [ ] (throw "do not use");
     expected = true;
   };
+
+  testAttrByPath = {
+    expr = lib.attrByPath [ "a" "b" ] "default" { a.b = 1; };
+    expected = 1;
+  };
+
+  testUnionOfDisjoint = {
+    expr = lib.attrsets.unionOfDisjoint { a = 1; } { b = 2; };
+    expected = {
+      a = 1;
+      b = 2;
+    };
+  };
+
+  testUnionOfDisjointCollision = testingThrow (
+    (lib.attrsets.unionOfDisjoint {
+      a = 1;
+      b = 2;
+    } { b = 3; }).b
+  );
 
   testLongestValidPathPrefix_empty_empty = {
     expr = attrsets.longestValidPathPrefix [ ] { };
@@ -2656,6 +2840,78 @@ runTests {
   testAttrsToListsCanDealWithFunctions = testingEval (attrsToList {
     someFunc = a: a + 1;
   });
+
+  # ASSERTS
+
+  testAssertOneOfFalse = testingThrow (
+    lib.assertOneOf "x" "c" [
+      "a"
+      "b"
+    ]
+  );
+
+  testCheckAssertWarn = {
+    expr =
+      lib.asserts.checkAssertWarn
+        [
+          {
+            assertion = true;
+            message = "unused";
+          }
+        ]
+        [ ]
+        "value";
+    expected = "value";
+  };
+
+  testCheckAssertWarnFailed = testingThrow (
+    lib.asserts.checkAssertWarn
+      [
+        {
+          assertion = true;
+          message = "unused";
+        }
+        {
+          assertion = false;
+          message = "failed";
+        }
+      ]
+      [ ]
+      "value"
+  );
+
+  # STRINGS-WITH-DEPS
+
+  # Each entry is included once, in the order of the first request.
+  testTextClosureListOrder = {
+    expr =
+      lib.textClosureList
+        {
+          a = lib.noDepEntry "a";
+          b = lib.fullDepEntry "b" [ "a" ];
+          c = lib.stringAfter [ "a" "b" ] "c";
+        }
+        [
+          "c"
+          "b"
+          "a"
+          "c"
+        ];
+    expected = [
+      "a"
+      "b"
+      "c"
+    ];
+  };
+
+  testTextClosureMap = {
+    expr = lib.textClosureMap (s: "<${s}>") {
+      a = lib.noDepEntry "a";
+      b = lib.fullDepEntry "b" [ "a" ];
+      p = lib.packEntry [ "b" ];
+    } [ "p" ];
+    expected = "<a>\n<b>\n<>";
+  };
 
   # FIXED-POINTS
 
