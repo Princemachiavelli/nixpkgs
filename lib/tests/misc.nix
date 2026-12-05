@@ -138,6 +138,29 @@ let
     expected = true;
   };
 
+  # Option definitions with these values, for the merge functions of options.
+  testingDefs = map (value: {
+    file = "f";
+    inherit value;
+  });
+
+  # The values of `accept` that `type.check` rejects and of `reject` that it
+  # accepts. Types check definitions while merging, so `evalModules` tests
+  # do not reach `check` itself, which modules also call directly.
+  testingTypeCheck =
+    type:
+    { accept, reject }:
+    {
+      expr = {
+        wronglyRejected = lib.filter (v: !type.check v) accept;
+        wronglyAccepted = lib.filter type.check reject;
+      };
+      expected = {
+        wronglyRejected = [ ];
+        wronglyAccepted = [ ];
+      };
+    };
+
   testSanitizeDerivationName =
     { name, expected }:
     let
@@ -539,6 +562,37 @@ runTests {
     expected = "a;b;c;";
   };
 
+  testIntersperse = {
+    expr = map (lib.strings.intersperse "/") [
+      [ ]
+      [ "a" ]
+      [
+        "a"
+        "b"
+        "c"
+      ]
+    ];
+    expected = [
+      [ ]
+      [ "a" ]
+      [
+        "a"
+        "/"
+        "b"
+        "/"
+        "c"
+      ]
+    ];
+  };
+
+  testMakeSearchPath = {
+    expr = lib.makeSearchPath "bin" [
+      "/a"
+      "/b"
+    ];
+    expected = "/a/bin:/b/bin";
+  };
+
   testConcatStringsSep = {
     expr = concatStringsSep "," [
       "a"
@@ -929,6 +983,17 @@ runTests {
   testPadVersionMore = {
     expr = versions.pad 3 "1.2.3.4";
     expected = "1.2.3";
+  };
+
+  testVersionComponents = {
+    expr = map (v: with versions; "${major v} ${minor v} ${patch v} ${majorMinor v}") [
+      "1.2.3"
+      "10.20.30-rc1"
+    ];
+    expected = [
+      "1 2 3 1.2"
+      "10 20 30 10.20"
+    ];
   };
 
   testFunctionArgsNestedFunctors =
@@ -2050,6 +2115,128 @@ runTests {
     ];
   };
 
+  # The examples from the toposort documentation
+  testToposort = {
+    expr = lib.toposort lib.hasPrefix [
+      "/home/user"
+      "other"
+      "/"
+      "/home"
+    ];
+    expected = {
+      result = [
+        "/"
+        "/home"
+        "/home/user"
+        "other"
+      ];
+    };
+  };
+
+  testToposortCycle = {
+    expr = lib.toposort lib.hasPrefix [
+      "/home/user"
+      "other"
+      "/"
+      "/home"
+      "/"
+    ];
+    expected = {
+      cycle = [
+        "/home/user"
+        "/"
+        "/"
+      ];
+      loops = [ "/" ];
+    };
+  };
+
+  # Two elements are the smallest input that is not already sorted.
+  testToposortTwo = {
+    expr = lib.toposort (a: b: a < b) [
+      2
+      1
+    ];
+    expected = {
+      result = [
+        1
+        2
+      ];
+    };
+  };
+
+  testListDfsCycle = {
+    expr = lib.listDfs true lib.hasPrefix [
+      "/home/user"
+      "other"
+      "/"
+      "/home"
+      "/"
+    ];
+    expected = {
+      cycle = "/";
+      loops = [ "/" ];
+      visited = [
+        "/"
+        "/home/user"
+      ];
+      rest = [
+        "/home"
+        "other"
+      ];
+    };
+  };
+
+  testCompareLists =
+    let
+      compareDigits =
+        a: b: lib.compareLists lib.compare (lib.stringToCharacters a) (lib.stringToCharacters b);
+    in
+    {
+      expr = toString [
+        (compareDigits "" "")
+        (compareDigits "" "1")
+        (compareDigits "1" "")
+        (compareDigits "12" "13")
+        (compareDigits "13" "12")
+        (compareDigits "12" "12")
+        (compareDigits "1" "10")
+      ];
+      expected = "0 -1 1 -1 1 0 -1";
+    };
+
+  testNaturalSortPrefixes = {
+    expr = lib.naturalSort [
+      "a10"
+      "a2"
+      "b"
+      "a"
+    ];
+    expected = [
+      "a"
+      "a2"
+      "a10"
+      "b"
+    ];
+  };
+
+  testSublist =
+    let
+      sublistOfAbc =
+        start: count: lib.concatStrings (lib.sublist start count (lib.stringToCharacters "abc"));
+    in
+    {
+      expr = lib.concatStringsSep "," [
+        (sublistOfAbc 0 3)
+        (sublistOfAbc 1 10)
+        (sublistOfAbc 2 1)
+        (sublistOfAbc 1 0)
+        (sublistOfAbc 3 1)
+        (sublistOfAbc 5 1)
+      ];
+      expected = "abc,bc,c,,,";
+    };
+
   testReplaceString = {
     expr = replaceString "world" "Nix" "Hello, world!";
     expected = "Hello, Nix!";
@@ -2099,6 +2286,26 @@ runTests {
     expr = hasAttrByPath [ ] (throw "do not use");
     expected = true;
   };
+
+  testAttrByPath = {
+    expr = lib.attrByPath [ "a" "b" ] "default" { a.b = 1; };
+    expected = 1;
+  };
+
+  testUnionOfDisjoint = {
+    expr = lib.attrsets.unionOfDisjoint { a = 1; } { b = 2; };
+    expected = {
+      a = 1;
+      b = 2;
+    };
+  };
+
+  testUnionOfDisjointCollision = testingThrow (
+    (lib.attrsets.unionOfDisjoint {
+      a = 1;
+      b = 2;
+    } { b = 3; }).b
+  );
 
   testLongestValidPathPrefix_empty_empty = {
     expr = attrsets.longestValidPathPrefix [ ] { };
@@ -2656,6 +2863,941 @@ runTests {
   testAttrsToListsCanDealWithFunctions = testingEval (attrsToList {
     someFunc = a: a + 1;
   });
+
+  # ASSERTS
+
+  testAssertOneOfFalse = testingThrow (
+    lib.assertOneOf "x" "c" [
+      "a"
+      "b"
+    ]
+  );
+
+  testCheckAssertWarn = {
+    expr =
+      lib.asserts.checkAssertWarn
+        [
+          {
+            assertion = true;
+            message = "unused";
+          }
+        ]
+        [ ]
+        "value";
+    expected = "value";
+  };
+
+  testCheckAssertWarnFailed = testingThrow (
+    lib.asserts.checkAssertWarn
+      [
+        {
+          assertion = true;
+          message = "unused";
+        }
+        {
+          assertion = false;
+          message = "failed";
+        }
+      ]
+      [ ]
+      "value"
+  );
+
+  # STRINGS-WITH-DEPS
+
+  # Each entry is included once, in the order of the first request.
+  testTextClosureListOrder = {
+    expr =
+      lib.textClosureList
+        {
+          a = lib.noDepEntry "a";
+          b = lib.fullDepEntry "b" [ "a" ];
+          c = lib.stringAfter [ "a" "b" ] "c";
+        }
+        [
+          "c"
+          "b"
+          "a"
+          "c"
+        ];
+    expected = [
+      "a"
+      "b"
+      "c"
+    ];
+  };
+
+  # A string value is the text of an entry without dependencies, not the
+  # name of another entry.
+  testTextClosureListStrings = {
+    expr =
+      lib.textClosureList
+        {
+          a = "hello";
+          b = "c";
+          c = lib.fullDepEntry "C" [ "a" ];
+        }
+        [
+          "b"
+          "c"
+        ];
+    expected = [
+      "c"
+      "hello"
+      "C"
+    ];
+  };
+
+  testTextClosureMap = {
+    expr = lib.textClosureMap (s: "<${s}>") {
+      a = lib.noDepEntry "a";
+      b = lib.fullDepEntry "b" [ "a" ];
+      p = lib.packEntry [ "b" ];
+    } [ "p" ];
+    expected = "<a>\n<b>\n<>";
+  };
+
+  # TYPES
+
+  testTypeCheckIntsU8 = testingTypeCheck types.ints.u8 {
+    accept = [
+      0
+      255
+    ];
+    reject = [
+      (-1)
+      256
+      "1"
+      1.0
+    ];
+  };
+  testTypeCheckIntsU32 = testingTypeCheck types.ints.u32 {
+    accept = [
+      0
+      4294967295
+    ];
+    reject = [
+      (-1)
+      4294967296
+    ];
+  };
+  testTypeCheckIntsS8 = testingTypeCheck types.ints.s8 {
+    accept = [
+      (-128)
+      127
+    ];
+    reject = [
+      (-129)
+      128
+    ];
+  };
+  testTypeCheckIntsS16 = testingTypeCheck types.ints.s16 {
+    accept = [
+      (-32768)
+      32767
+    ];
+    reject = [
+      (-32769)
+      32768
+    ];
+  };
+  testTypeCheckIntsS32 = testingTypeCheck types.ints.s32 {
+    accept = [
+      (-2147483648)
+      2147483647
+    ];
+    reject = [
+      (-2147483649)
+      2147483648
+    ];
+  };
+  testTypeCheckIntsUnsigned = testingTypeCheck types.ints.unsigned {
+    accept = [
+      0
+      9223372036854775807
+    ];
+    reject = [ (-1) ];
+  };
+  testTypeCheckIntsPositive = testingTypeCheck types.ints.positive {
+    accept = [ 1 ];
+    reject = [ 0 ];
+  };
+  testTypeCheckPort = testingTypeCheck types.port {
+    accept = [
+      0
+      65535
+    ];
+    reject = [ 65536 ];
+  };
+  testTypeCheckNumbersBetween = testingTypeCheck (types.numbers.between 0 1) {
+    accept = [
+      0
+      1
+      0.5
+      1.0
+    ];
+    reject = [
+      (-0.1)
+      1.5
+      2
+    ];
+  };
+  testTypeCheckNumbersNonnegative = testingTypeCheck types.numbers.nonnegative {
+    accept = [
+      0
+      0.0
+      3
+    ];
+    reject = [
+      (-0.5)
+      (-1)
+    ];
+  };
+  testTypeCheckNumbersPositive = testingTypeCheck types.numbers.positive {
+    accept = [
+      0.5
+      1
+    ];
+    reject = [
+      0
+      0.0
+    ];
+  };
+  testTypeCheckNonEmptyStr = testingTypeCheck types.nonEmptyStr {
+    accept = [
+      "a"
+      " a"
+    ];
+    reject = [
+      ""
+      " "
+      "\n"
+    ];
+  };
+  testTypeCheckStrMatching = testingTypeCheck (types.strMatching "a+") {
+    accept = [ "aa" ];
+    reject = [
+      "b"
+      "ab"
+      1
+    ];
+  };
+  testTypeCheckPasswdEntry = testingTypeCheck (types.passwdEntry types.str) {
+    accept = [ "x" ];
+    reject = [
+      "a:b"
+      "a\nb"
+    ];
+  };
+  testTypeCheckNullOr = testingTypeCheck (types.nullOr types.int) {
+    accept = [
+      null
+      1
+    ];
+    reject = [ "x" ];
+  };
+  testTypeCheckCoercedTo = testingTypeCheck (types.coercedTo types.int toString types.str) {
+    accept = [
+      1
+      "x"
+    ];
+    reject = [ true ];
+  };
+
+  testTypeCheckLuaInline = testingTypeCheck types.luaInline {
+    accept = [ (lib.generators.mkLuaInline "x") ];
+    reject = [
+      { }
+      "x"
+    ];
+  };
+
+  # Two declarations of an option merge their types only when they agree.
+  testTypeMerge = {
+    expr = {
+      separatedString =
+        map (sep: (types.separatedString ",").typeMerge (types.separatedString sep).functor != null)
+          [
+            ","
+            ";"
+          ];
+      either = map (type: (types.either types.int types.str).typeMerge type.functor != null) [
+        (types.either types.int types.str)
+        (types.listOf types.int)
+      ];
+      enum = ((types.enum [ "a" ]).typeMerge (types.enum [ "b" ]).functor).functor.payload.values;
+    };
+    expected = {
+      separatedString = [
+        true
+        false
+      ];
+      either = [
+        true
+        false
+      ];
+      enum = [
+        "a"
+        "b"
+      ];
+    };
+  };
+
+  # The documented location of the options of elements.
+  testTypeGetSubOptions = {
+    expr =
+      map (type: ((type (types.submodule { options.x = lib.mkOption { }; })).getSubOptions [ "p" ]).x.loc)
+        [
+          types.listOf
+          types.attrsOf
+          types.attrListOf
+        ];
+    expected = [
+      [
+        "p"
+        "*"
+        "x"
+      ]
+      [
+        "p"
+        "<name>"
+        "x"
+      ]
+      [
+        "p"
+        "*"
+        "x"
+      ]
+    ];
+  };
+
+  testTypeAttrsMerge = {
+    expr =
+      (lib.evalModules {
+        modules = [
+          { options.a = lib.mkOption { type = types.attrs; }; }
+          { a.x = 1; }
+          {
+            a = {
+              x = 2;
+              y = 2;
+            };
+          }
+        ];
+      }).config.a;
+    expected = {
+      x = 1;
+      y = 2;
+    };
+  };
+
+  testTypeCheckPackage = testingTypeCheck types.package {
+    accept = [
+      dummyDerivation
+      "${dummyDerivation}"
+    ];
+    reject = [
+      "x"
+      1
+    ];
+  };
+
+  testTypeCheckShellPackage = testingTypeCheck types.shellPackage {
+    accept = [ (dummyDerivation // { shellPath = "/bin/sh"; }) ];
+    reject = [ dummyDerivation ];
+  };
+
+  # Two declarations of an option with submodule types combine their modules.
+  testTypeSubmoduleDeclarations =
+    let
+      declare = type: { options.s = lib.mkOption { inherit type; }; };
+      option = name: value: { options.${name} = lib.mkOption { default = value; }; };
+      eval = types: (lib.evalModules { modules = map declare types ++ [ { s = { }; } ]; }).config.s;
+    in
+    {
+      expr = [
+        (eval [
+          (types.submodule (option "a" 1))
+          (types.submodule (option "b" 2))
+        ])
+        (lib.evalModules {
+          modules = [
+            (eval [
+              (types.deferredModuleWith { staticModules = [ (option "a" 1) ]; })
+              (types.deferredModuleWith { staticModules = [ (option "b" 2) ]; })
+            ])
+          ];
+        }).config
+      ];
+      expected = [
+        {
+          a = 1;
+          b = 2;
+        }
+        {
+          a = 1;
+          b = 2;
+        }
+      ];
+    };
+
+  # OPTIONS
+
+  # What the manual shows: defaultText over default, examples and read-only
+  # flags rendered, and no default when there is none.
+  testOptionAttrSetToDocList =
+    let
+      inherit
+        (lib.evalModules {
+          modules = [
+            {
+              options.a = lib.mkOption {
+                type = types.int;
+                default = 1;
+                defaultText = lib.literalExpression "one";
+                example = 2;
+                readOnly = true;
+                description = "A";
+              };
+              options.b = lib.mkOption { default = 2; };
+              options.c = lib.mkOption { type = types.str; };
+            }
+          ];
+        })
+        options
+        ;
+      docs = lib.optionAttrSetToDocList (removeAttrs options [ "_module" ]);
+    in
+    {
+      expr = lib.listToAttrs (
+        map (
+          o:
+          lib.nameValuePair o.name (
+            removeAttrs o [
+              "name"
+              "loc"
+              "declarations"
+              "internal"
+              "visible"
+            ]
+          )
+        ) docs
+      );
+      expected = {
+        a = {
+          description = "A";
+          readOnly = true;
+          type = "signed integer";
+          default = lib.literalExpression "one";
+          example = lib.literalExpression "2";
+        };
+        b = {
+          description = null;
+          readOnly = false;
+          type = "unspecified value";
+          default = lib.literalExpression "2";
+        };
+        c = {
+          description = null;
+          readOnly = false;
+          type = "string";
+        };
+      };
+    };
+
+  testRenderOptionValue = {
+    expr = map lib.options.renderOptionValue [
+      (lib.literalMD "x")
+      1
+      { _type = "t"; }
+    ];
+    expected = [
+      (lib.literalMD "x")
+      (lib.literalExpression "1")
+      (lib.literalExpression "{\n  _type = \"t\";\n}")
+    ];
+  };
+
+  testScrubOptionValue =
+    let
+      drv = derivation {
+        name = "n";
+        builder = "b";
+        system = "s";
+      };
+      scrubbed = {
+        type = "derivation";
+        drvPath = "n";
+        outPath = "n";
+        name = "n";
+      };
+    in
+    {
+      expr = lib.options.scrubOptionValue {
+        a = [
+          drv
+          1
+        ];
+        b = {
+          _args = 1;
+          c = drv;
+        };
+      };
+      expected = {
+        a = [
+          scrubbed
+          1
+        ];
+        b.c = scrubbed;
+      };
+    };
+
+  testMergeEqualOptionConflict = testingThrow (
+    lib.options.mergeEqualOption [ "o" ] (testingDefs [
+      1
+      2
+    ])
+  );
+
+  testMergeDefaultOption = {
+    expr = map (values: lib.options.mergeDefaultOption [ "o" ] (testingDefs values)) [
+      [ 5 ]
+      [
+        [ 1 ]
+        [ 2 ]
+      ]
+      [
+        { a = 1; }
+        { b = 2; }
+      ]
+      [
+        false
+        true
+      ]
+      [
+        false
+        false
+      ]
+      [
+        "a"
+        "b"
+      ]
+      [
+        3
+        3
+      ]
+    ];
+    expected = [
+      5
+      [
+        1
+        2
+      ]
+      {
+        a = 1;
+        b = 2;
+      }
+      true
+      false
+      "ab"
+      3
+    ];
+  };
+
+  testMergeDefaultOptionUnequalInts = testingThrow (
+    lib.options.mergeDefaultOption [ "o" ] (testingDefs [
+      1
+      2
+    ])
+  );
+
+  # Function definitions merge into a function that merges their results.
+  testMergeDefaultOptionFunctions =
+    let
+      merge = values: lib.options.mergeDefaultOption [ "o" ] (testingDefs values);
+    in
+    {
+      expr = [
+        (merge [
+          (x: [ x ])
+          (x: [ (x + 1) ])
+        ] 1)
+        (merge [
+          (x: { a = x; })
+          (x: { b = x; })
+        ] 1)
+        (merge [
+          (x: y: [ x ])
+          (x: y: [ y ])
+        ] 1 2)
+      ];
+      expected = [
+        [
+          1
+          2
+        ]
+        {
+          a = 1;
+          b = 1;
+        }
+        [
+          1
+          2
+        ]
+      ];
+    };
+
+  testMkSinkUndeclaredOptions =
+    let
+      eval = lib.evalModules {
+        modules = [
+          { options.sink = lib.mkSinkUndeclaredOptions { }; }
+          { sink.anything = 1; }
+        ];
+      };
+    in
+    {
+      expr = {
+        inherit (eval.options.sink) internal visible;
+        readable = (builtins.tryEval eval.config.sink).success;
+      };
+      expected = {
+        internal = true;
+        visible = false;
+        readable = false;
+      };
+    };
+
+  testMergeUniqueOption = {
+    expr = lib.options.mergeUniqueOption { message = ""; } [ "o" ] (testingDefs [ 1 ]);
+    expected = 1;
+  };
+
+  testMergeUniqueOptionTwice = testingThrow (
+    lib.options.mergeUniqueOption { message = ""; } [ "o" ] (testingDefs [
+      1
+      1
+    ])
+  );
+
+  testMkEnableOption = {
+    expr = { inherit (lib.mkEnableOption "x") default example; };
+    expected = {
+      default = false;
+      example = true;
+    };
+  };
+
+  # MODULES
+
+  testExtendModulesSpecialArgs =
+    let
+      eval = lib.evalModules {
+        specialArgs = {
+          x = 1;
+          y = 1;
+        };
+        modules = [
+          (
+            { x, y, ... }:
+            {
+              options.r = lib.mkOption { default = { inherit x y; }; };
+            }
+          )
+        ];
+      };
+    in
+    {
+      expr = (eval.extendModules { specialArgs.x = 2; }).config.r;
+      expected = {
+        x = 2;
+        y = 1;
+      };
+    };
+
+  # Extending an evaluation is evaluating its modules followed by the new
+  # ones, which decides the order of merged lists and lines.
+  testExtendModulesOrder =
+    let
+      decl = {
+        options.l = lib.mkOption { type = types.listOf types.str; };
+        options.s = lib.mkOption { type = types.lines; };
+      };
+      base = {
+        l = [ "base" ];
+        s = "base";
+      };
+      # A function, so that evaluating it needs the specialArgs of an
+      # evaluation that was given none.
+      new =
+        { lib, ... }:
+        {
+          l = [ "new" ];
+          s = "new";
+        };
+      extended =
+        (lib.evalModules {
+          modules = [
+            decl
+            base
+          ];
+        }).extendModules
+          { modules = [ new ]; };
+    in
+    {
+      expr = extended.config;
+      expected =
+        (lib.evalModules {
+          modules = [
+            decl
+            base
+            new
+          ];
+        }).config;
+    };
+
+  testExtendModulesPrefix = {
+    expr =
+      (
+        (lib.evalModules {
+          prefix = [ "p" ];
+          modules = [ { options.o = lib.mkOption { type = types.int; }; } ];
+        }).extendModules
+          { }
+      ).options.o.loc;
+    expected = [
+      "p"
+      "o"
+    ];
+  };
+
+  # `require` is the old name of `imports`.
+  testModuleRequire = {
+    expr =
+      (lib.evalModules {
+        modules = [ { require = [ { options.q = lib.mkOption { default = 3; }; } ]; } ];
+      }).config.q;
+    expected = 3;
+  };
+
+  # A module's `meta` is a definition of the `meta` option, also next to an
+  # explicit `config`, where other attributes would be unsupported.
+  testModuleMeta = {
+    expr =
+      (lib.evalModules {
+        modules = [
+          { options.meta = lib.mkOption { type = types.attrsOf types.int; }; }
+          {
+            config = { };
+            meta.a = 1;
+          }
+        ];
+      }).config.meta;
+    expected = {
+      a = 1;
+    };
+  };
+
+  # Only one declaration of an option may set its example.
+  testMergeOptionDeclsExampleConflict = testingThrow (
+    (lib.evalModules {
+      modules = [
+        { options.e = lib.mkOption { example = 1; }; }
+        { options.e = lib.mkOption { example = 2; }; }
+      ];
+    }).options.e.example
+  );
+
+  # One declaration may set what two may not.
+  testMergeOptionDeclsSingle =
+    let
+      eval = lib.evalModules {
+        modules = [
+          {
+            options.e = lib.mkOption {
+              description = "a";
+              example = 2;
+              apply = x: x + 1;
+            };
+          }
+          { options.e = lib.mkOption { default = 1; }; }
+        ];
+      };
+    in
+    {
+      expr = {
+        inherit (eval.options.e) description example;
+        value = eval.config.e;
+      };
+      expected = {
+        description = "a";
+        example = 2;
+        value = 2;
+      };
+    };
+
+  testMergeOptionDeclsDescriptionConflict = testingThrow (
+    (lib.evalModules {
+      modules = [
+        { options.e = lib.mkOption { description = "a"; }; }
+        { options.e = lib.mkOption { description = "b"; }; }
+      ];
+    }).options.e.description
+  );
+
+  testMergeOptionDeclsApplyConflict = testingThrow (
+    (lib.evalModules {
+      modules = [
+        {
+          options.e = lib.mkOption {
+            default = 1;
+            apply = x: x;
+          };
+        }
+        { options.e = lib.mkOption { apply = x: x; }; }
+      ];
+    }).config.e
+  );
+
+  testPriorities = {
+    expr = toString (
+      map (x: x.priority) [
+        (lib.mkOptionDefault null)
+        (lib.mkDefault null)
+        (lib.mkImageMediaOverride null)
+        (lib.mkForce null)
+        (lib.mkVMOverride null)
+        (lib.mkBefore null)
+        (lib.mkAfter null)
+      ]
+      ++ [ lib.modules.defaultOverridePriority ]
+    );
+    expected = "1500 1000 60 50 10 500 1500 100";
+  };
+
+  testRenamedOptionModules =
+    let
+      eval =
+        module:
+        lib.evalModules {
+          modules = [
+            {
+              options.new = lib.mkOption { default = 1; };
+              options.warnings = lib.mkOption { default = [ ]; };
+              options.assertions = lib.mkOption { default = [ ]; };
+            }
+            module
+            { old = 2; }
+          ];
+        };
+      summary = eval: {
+        inherit (eval.options.old) visible;
+        inherit (eval.config) new;
+        warnings = length eval.config.warnings;
+        assertions = map (a: a.assertion) eval.config.assertions;
+      };
+    in
+    {
+      expr = map (module: summary (eval module)) [
+        (lib.mkRenamedOptionModule [ "old" ] [ "new" ])
+        (lib.mkAliasOptionModule [ "old" ] [ "new" ])
+        (lib.mkMergedOptionModule [ [ "old" ] ] [ "new" ] (config: config.old + 1))
+        (lib.mkRemovedOptionModule [ "old" ] "")
+      ];
+      expected = [
+        {
+          visible = false;
+          new = 2;
+          warnings = 1;
+          assertions = [ ];
+        }
+        {
+          visible = true;
+          new = 2;
+          warnings = 0;
+          assertions = [ ];
+        }
+        {
+          visible = false;
+          new = 3;
+          warnings = 1;
+          assertions = [ ];
+        }
+        {
+          visible = false;
+          new = 1;
+          warnings = 0;
+          assertions = [ false ];
+        }
+      ];
+    };
+
+  testMkAssert = {
+    expr = lib.mkAssert true "" 1;
+    expected = lib.mkIf true 1;
+  };
+
+  testMkAssertFailed = testingThrow (lib.mkAssert false "" 1).condition;
+
+  # Definitions with the same order priority keep the order of definitions.
+  testMkOrderEqual = {
+    expr =
+      (lib.evalModules {
+        modules = [
+          { options.l = lib.mkOption { type = types.listOf types.str; }; }
+          { l = lib.mkOrder 500 [ "a" ]; }
+          { l = lib.mkOrder 500 [ "b" ]; }
+          { l = lib.mkBefore [ "c" ]; }
+        ];
+      }).config.l;
+    expected = [
+      "c"
+      "b"
+      "a"
+    ];
+  };
+
+  testMkDerivedConfig =
+    let
+      eval = lib.evalModules {
+        modules = [
+          (
+            { options, ... }:
+            {
+              options.a = lib.mkOption { };
+              options.b = lib.mkOption { };
+              config.a = lib.mkDefault 1;
+              config.b = lib.mkDerivedConfig options.a (a: a + 1);
+            }
+          )
+        ];
+      };
+    in
+    {
+      expr = [
+        eval.config.b
+        eval.options.b.highestPrio
+      ];
+      expected = [
+        2
+        1000
+      ];
+    };
+
+  testDisabledModulesKey = {
+    expr =
+      (lib.evalModules {
+        modules = [
+          { options.x = lib.mkOption { default = 0; }; }
+          { disabledModules = [ { key = "k"; } ]; }
+          {
+            key = "k";
+            config.x = 1;
+          }
+        ];
+      }).config.x;
+    expected = 0;
+  };
 
   # FIXED-POINTS
 
