@@ -10,28 +10,30 @@ with lib;
 
 let
 
+  # A script is a string, or an attribute set with `text`, `deps` and maybe
+  # `supportsDryActivation`; textClosureList takes both.
+  scriptText = v: v.text or v;
+  setScriptText = v: text: if isString v then text else v // { inherit text; };
+
   addAttributeName = mapAttrs (
     a: v:
-    v
-    // (lib.optionalAttrs (v.text != "") {
-      text = ''
+    if scriptText v == "" then
+      v
+    else
+      setScriptText v ''
         #### Activation script snippet ${a}:
         _localstatus=0
-        ${v.text}
+        ${scriptText v}
         if (( _localstatus > 0 )); then
           printf "Activation script snippet '%s' failed (%s)\n" "${a}" "$_localstatus"
         fi
-      '';
-    })
+      ''
   );
 
   systemActivationScript =
     set: onlyDry:
     let
-      set' = mapAttrs (
-        _: v: if isString v then (noDepEntry v) // { supportsDryActivation = false; } else v
-      ) set;
-      withHeadlines = addAttributeName set';
+      withHeadlines = addAttributeName set;
       # When building a dry activation script, this replaces all activation scripts
       # that do not support dry mode with a comment that does nothing. Filtering these
       # activation scripts out so they don't get generated into the dry activation script
@@ -40,11 +42,8 @@ let
       # fails.
       withDrySnippets = mapAttrs (
         a: v:
-        if onlyDry && !v.supportsDryActivation then
-          v
-          // {
-            text = "#### Activation script snippet ${a} does not support dry activation.";
-          }
+        if onlyDry && !(v.supportsDryActivation or false) then
+          setScriptText v "#### Activation script snippet ${a} does not support dry activation."
         else
           v
       ) withHeadlines;
@@ -67,7 +66,9 @@ let
 
       ${lib.concatStringsSep "\n" (
         lib.filter (v: v != "") (
-          textClosureList withDrySnippets (attrNames (lib.filterAttrs (_: v: v.text != "") withDrySnippets))
+          textClosureList withDrySnippets (
+            attrNames (lib.filterAttrs (_: v: scriptText v != "") withDrySnippets)
+          )
         )
       )}
     ''
@@ -217,8 +218,7 @@ in
 
           ${
             let
-              set' = mapAttrs (n: v: if isString v then noDepEntry v else v) set;
-              withHeadlines = addAttributeName set';
+              withHeadlines = addAttributeName set;
             in
             textClosureMap id withHeadlines (attrNames withHeadlines)
           }
