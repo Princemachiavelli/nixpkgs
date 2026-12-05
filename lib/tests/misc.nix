@@ -3390,6 +3390,42 @@ runTests {
     ])
   );
 
+  # Function definitions merge into a function that merges their results.
+  testMergeDefaultOptionFunctions =
+    let
+      merge = values: lib.options.mergeDefaultOption [ "o" ] (testingDefs values);
+    in
+    {
+      expr = [
+        (merge [
+          (x: [ x ])
+          (x: [ (x + 1) ])
+        ] 1)
+        (merge [
+          (x: { a = x; })
+          (x: { b = x; })
+        ] 1)
+        (merge [
+          (x: y: [ x ])
+          (x: y: [ y ])
+        ] 1 2)
+      ];
+      expected = [
+        [
+          1
+          2
+        ]
+        {
+          a = 1;
+          b = 1;
+        }
+        [
+          1
+          2
+        ]
+      ];
+    };
+
   testMkSinkUndeclaredOptions =
     let
       eval = lib.evalModules {

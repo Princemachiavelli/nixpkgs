@@ -417,7 +417,7 @@ rec {
     - If all definitions are integers and all are equal, the first one is returned.
     - If all definitions are lists, they are concatenated. (`++`)
     - If all definitions are attribute sets, they are merged. (`lib.mergeAttrs`)
-    - If all definitions are functions, the first function is applied to the result of the second function. (`f -> x: f x`)
+    - If all definitions are functions, the result is a function whose result merges the definitions' results with these rules. (`x: merge (map (f: f x) fs)`)
     - Otherwise, an error is thrown.
   */
   mergeDefaultOption =
@@ -428,7 +428,7 @@ rec {
     if length list == 1 then
       head list
     else if all isFunction list then
-      x: mergeDefaultOption loc (map (f: f x) list)
+      x: mergeDefaultOption loc (map (def: def // { value = def.value x; }) defs)
     else if all isList list then
       concatLists list
     else if all isAttrs list then
