@@ -2927,6 +2927,27 @@ runTests {
     ];
   };
 
+  # A string value is the text of an entry without dependencies, not the
+  # name of another entry.
+  testTextClosureListStrings = {
+    expr =
+      lib.textClosureList
+        {
+          a = "hello";
+          b = "c";
+          c = lib.fullDepEntry "C" [ "a" ];
+        }
+        [
+          "b"
+          "c"
+        ];
+    expected = [
+      "c"
+      "hello"
+      "C"
+    ];
+  };
+
   testTextClosureMap = {
     expr = lib.textClosureMap (s: "<${s}>") {
       a = lib.noDepEntry "a";

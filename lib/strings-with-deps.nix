@@ -46,6 +46,7 @@ let
     concatMapStringsSep
     head
     isAttrs
+    isString
     listToAttrs
     tail
     ;
@@ -152,6 +153,9 @@ rec {
           else if done ? ${entry} then
             f done (tail todo)
           else
+            let
+              value = predefined.${entry};
+            in
             f (
               done
               // listToAttrs [
@@ -160,7 +164,7 @@ rec {
                   value = 1;
                 }
               ]
-            ) ([ predefined.${entry} ] ++ tail todo);
+            ) ([ (if isString value then noDepEntry value else value) ] ++ tail todo);
     in
     (f { } arg).result;
 
